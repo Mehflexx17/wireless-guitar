@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kablosuz Gitar Devre Şeması — ESP32 + ESP8266 + NRF24 + PCM5102A (104 Mercimek)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-main: #0d1117;
+      --bg-card: #161b22;
+      --border-subtle: #30363d;
+    }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: var(--bg-main);
+      color: #e6edf3;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .workbench-grid {
+      background-color: #0b0f14;
+      background-image:
+        linear-gradient(to right, rgba(88, 166, 255, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(88, 166, 255, 0.05) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    .wire {
+      fill: none;
+      stroke-width: 3.4;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: opacity 0.2s ease, stroke-width 0.2s ease, filter 0.2s ease;
+      cursor: pointer;
+    }
+    .wire:hover,
+    .wire.active {
+      stroke-width: 5.5;
+      filter: drop-shadow(0 0 8px currentColor);
+      opacity: 1 !important;
+    }
+    .wire.dimmed {
+      opacity: 0.12;
+    }
+    .check-row {
+      transition: background-color 0.15s ease;
+      cursor: pointer;
+    }
+    .check-row:hover {
+      background-color: rgba(88, 166, 255, 0.09);
+    }
+    .check-row.active {
+      background-color: rgba(88, 166, 255, 0.2);
+    }
+    .check-row.done td {
+      opacity: 0.55;
+      text-decoration: line-through;
+    }
+    .check-row.done td:first-child {
+      opacity: 1;
+      text-decoration: none;
+    }
+    .tab-btn {
+      transition: all 0.2s ease;
+    }
+    .warn-pulse {
+      animation: warnPulse 2s infinite;
+    }
+    @keyframes warnPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+      50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased pb-14">
+
+  <!-- ÜST BAŞLIK & SEKMELER -->
+  <header class="border-b border-[#30363d] bg-[#161b22]/95 backdrop-blur sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="flex items-start sm:items-center gap-3">
+          <div class="h-10 w-10 shrink-0 rounded-xl bg-sky-500/15 border border-sky-500/40 flex items-center justify-center text-sky-400 font-extrabold text-sm mono">
+            RF24
+          </div>
+          <div>
+            <h1 class="text-base sm:text-xl font-extrabold text-white tracking-tight">
+              Kablosuz Gitar Devre Şeması <span class="text-amber-400">(104 Mercimek + 2x 10kΩ)</span>
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-400">
+              Kabloya veya tablodaki satıra tıkla/üzerine gel; bağlantı parlasın, taktığın kabloya tik at!
+            </p>
+          </div>
+        </div>
+
+        <!-- 3 SEKME -->
+        <nav class="flex flex-wrap gap-1.5 bg-[#0d1117] p-1.5 rounded-xl border border-[#30363d]">
+          <button id="btn-tx" onclick="openTab('tx')" class="tab-btn px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-sky-500 text-slate-950 shadow">
+            1. Verici (Gitar - ESP32)
+          </button>
+          <button id="btn-rx" onclick="openTab('rx')" class="tab-btn px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800">
+            2. Alıcı (Amfi - ESP8266)
+          </button>
+          <button id="btn-bias" onclick="openTab('bias')" class="tab-btn px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800">
+            3. Bias + 104 Yakın Çekim (Breadboard)
+          </button>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
+
+    <!-- CANLI DURUM BANNERI -->
+    <div class="rounded-2xl border border-sky-500/35 bg-[#161b22] px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+      <div class="flex items-center gap-3">
+        <span id="status-dot" class="h-3.5 w-3.5 shrink-0 rounded-full bg-sky-400 shadow-[0_0_10px_#38bdf8]"></span>
+        <div>
+          <div class="text-[11px] uppercase tracking-wider font-bold text-sky-400">Canlı Kablo Rehberi</div>
+          <div id="status-text" class="text-sm sm:text-base font-semibold text-white">
+            Herhangi bir kablonun veya tablo satırının üzerine gelin ya da tıklayın.
+          </div>
+        </div>
+      </div>
+      <button id="clear-lock-btn" onclick="clearLockedSelection()" class="hidden shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-[#30363d]">
+        Seçimi Temizle ✕
+      </button>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- SEKME 1: VERİCİ (GİTAR - ESP32)                                     -->
+    <!-- =================================================================== -->
+    <section id="tab-tx" class="rounded-2xl border border-[#30363d] bg-[#161b22] overflow-hidden shadow-2xl">
+      <div class="px-5 py-3.5 border-b border-[#30363d] flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-white flex items-center gap-2">
+            <span class="h-2.5 w-2.5 rounded-full bg-sky-400"></span>
+            1. Verici (Gitar Tarafı) — ESP32 DevKit V1 (Type-C) + NRF24L01+ PA/LNA
+          </h2>
+          <p class="text-xs text-slate-400">6.35mm Jack → 104 (100nF) Mercimek Kondansatör → 2x 10kΩ Bias (1.65V) → ESP32 GPIO34</p>
+        </div>
+        <span class="warn-pulse text-xs font-extrabold px-3 py-1 rounded-lg bg-red-500/20 text-red-300 border border-red-500/50">
+          ⚠ ASLA 5V VERME! Sadece 3.3V
+        </span>
+      </div>
+
+      <!-- SVG ŞEMA (VERİCİ) -->
+      <div class="p-3 sm:p-5 workbench-grid overflow-x-auto">
+        <svg viewBox="0 0 1100 520" class="w-full min-w-[840px] h-auto select-none">
+
+          <!-- 6.35mm MONO GİTAR JACK -->
+          <g>
+            <rect x="20" y="185" width="130" height="145" rx="12" fill="#1e293b" stroke="#64748b" stroke-width="2.5" />
+            <rect x="48" y="153" width="74" height="32" rx="4" fill="#334155" stroke="#94a3b8" stroke-width="2" />
+            <rect x="69" y="121" width="32" height="32" rx="4" fill="#475569" stroke="#cbd5e1" stroke-width="2" />
+            <text x="85" y="212" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="800">6.35mm JACK</text>
+            <text x="85" y="228" text-anchor="middle" fill="#94a3b8" font-size="10">(Mono Gitar)</text>
+
+            <circle cx="150" cy="255" r="6" fill="#22c55e" stroke="#0d1117" stroke-width="2" />
+            <text x="137" y="259" text-anchor="end" fill="#86efac" font-size="10.5" font-weight="700" class="mono">TIP (Sinyal)</text>
+
+            <circle cx="150" cy="300" r="6" fill="#94a3b8" stroke="#0d1117" stroke-width="2" />
+            <text x="137" y="304" text-anchor="end" fill="#cbd5e1" font-size="10.5" font-weight="700" class="mono">SLEEVE</text>
+          </g>
+
+          <!-- 104 MERCİMEK KONDANSATÖR -->
+          <g>
+            <circle cx="222" cy="255" r="24" fill="#eab308" stroke="#ca8a04" stroke-width="3" />
+            <text x="222" y="259" text-anchor="middle" fill="#1e293b" font-size="13" font-weight="800" class="mono">104</text>
+            <text x="222" y="214" text-anchor="middle" fill="#fde047" font-size="10" font-weight="700">100nF Mercimek</text>
+            <text x="222" y="226" text-anchor="middle" fill="#fef08a" font-size="9">(Yönü yok)</text>
+          </g>
+
+          <!-- BIAS DEVRESİ KUTUSU (2x 10kΩ) -->
+          <g>
+            <rect x="284" y="106" width="166" height="260" rx="14" fill="rgba(22, 27, 34, 0.88)" stroke="#f59e0b" stroke-dasharray="6 4" stroke-width="2" />
+            <text x="367" y="128" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="800">BİAS DEVRESİ (1.65V)</text>
+
+            <!-- R1 (10kΩ) -->
+            <rect x="353" y="156" width="28" height="52" rx="6" fill="#d6b485" stroke="#92400e" stroke-width="2" />
+            <rect x="353" y="165" width="28" height="5" fill="#78350f" />
+            <rect x="353" y="176" width="28" height="5" fill="#0f172a" />
+            <rect x="353" y="187" width="28" height="5" fill="#f97316" />
+            <text x="344" y="186" text-anchor="end" fill="#fcd34d" font-size="10" font-weight="700" class="mono">R1 10kΩ</text>
+
+            <!-- SİNYAL DÜĞÜMÜ -->
+            <circle cx="367" cy="255" r="9.5" fill="#84cc16" stroke="#ffffff" stroke-width="2.5" />
+            <text x="367" y="236" text-anchor="middle" fill="#bef264" font-size="9.5" font-weight="800">SİNYAL DÜĞÜMÜ</text>
+
+            <!-- R2 (10kΩ) -->
+            <rect x="353" y="294" width="28" height="52" rx="6" fill="#d6b485" stroke="#92400e" stroke-width="2" />
+            <rect x="353" y="303" width="28" height="5" fill="#78350f" />
+            <rect x="353" y="314" width="28" height="5" fill="#0f172a" />
+            <rect x="353" y="325" width="28" height="5" fill="#f97316" />
+            <text x="344" y="324" text-anchor="end" fill="#fcd34d" font-size="10" font-weight="700" class="mono">R2 10kΩ</text>
+          </g>
+
+          <!-- ESP32 DEVKIT V1 (TYPE-C) -->
+          <g>
+            <rect x="520" y="64" width="215" height="395" rx="16" fill="#161b22" stroke="#38bdf8" stroke-width="3" />
+            <rect x="560" y="84" width="135" height="82" rx="6" fill="#334155" stroke="#64748b" stroke-width="1.5" />
+            <text x="627" y="122" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="800">ESP-WROOM-32</text>
+            <text x="627" y="138" text-anchor="middle" fill="#94a3b8" font-size="9.5" class="mono">DevKit V1 (Type-C)</text>
+            <rect x="587" y="432" width="80" height="27" rx="6" fill="#475569" stroke="#cbd5e1" stroke-width="1.5" />
+            <text x="627" y="449" text-anchor="middle" fill="#f8fafc" font-size="9.5" font-weight="700" class="mono">TYPE-C</text>
+
+            <text x="627" y="198" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="800">VERİCİ KARTI</text>
+
+            <!-- Sol Pinler -->
+            <circle cx="520" cy="255" r="6" fill="#84cc16" />
+            <text x="534" y="259" fill="#bef264" font-size="11" font-weight="700" class="mono">GPIO34</text>
+
+            <circle cx="520" cy="390" r="6" fill="#64748b" />
+            <text x="534" y="394" fill="#cbd5e1" font-size="11" font-weight="700" class="mono">GND</text>
+
+            <!-- Sağ Pinler -->
+            <circle cx="735" cy="126" r="6" fill="#ef4444" />
+            <text x="721" y="130" text-anchor="end" fill="#fca5a5" font-size="11" font-weight="700" class="mono">3.3V</text>
+
+            <circle cx="735" cy="164" r="6" fill="#64748b" />
+            <text x="721" y="168" text-anchor="end" fill="#cbd5e1" font-size="11" font-weight="700" class="mono">GND</text>
+
+            <circle cx="735" cy="202" r="6" fill="#f97316" />
+            <text x="721" y="206" text-anchor="end" fill="#fdba74" font-size="11" font-weight="700" class="mono">GPIO4</text>
+
+            <circle cx="735" cy="240" r="6" fill="#eab308" />
+            <text x="721" y="244" text-anchor="end" fill="#fde047" font-size="11" font-weight="700" class="mono">GPIO5</text>
+
+            <circle cx="735" cy="278" r="6" fill="#3b82f6" />
+            <text x="721" y="282" text-anchor="end" fill="#93c5fd" font-size="11" font-weight="700" class="mono">GPIO18</text>
+
+            <circle cx="735" cy="316" r="6" fill="#a855f7" />
+            <text x="721" y="320" text-anchor="end" fill="#d8b4fe" font-size="11" font-weight="700" class="mono">GPIO23</text>
+
+            <circle cx="735" cy="354" r="6" fill="#06b6d4" />
+            <text x="721" y="358" text-anchor="end" fill="#67e8f9" font-size="11" font-weight="700" class="mono">GPIO19</text>
+          </g>
+
+          <!-- NRF24L01+ PA/LNA (TX) -->
+          <g>
+            <rect x="885" y="92" width="185" height="335" rx="14" fill="#1e293b" stroke="#22c55e" stroke-width="2.5" />
+            <rect x="961" y="50" width="32" height="42" rx="4" fill="#eab308" stroke="#a16207" stroke-width="2" />
+            <rect x="969" y="14" width="16" height="36" rx="6" fill="#0d1117" stroke="#64748b" stroke-width="2" />
+            <text x="977" y="114" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="800">NRF24L01+</text>
+            <text x="977" y="128" text-anchor="middle" fill="#4ade80" font-size="9.5" class="mono">PA/LNA (ANTENLİ)</text>
+
+            <circle cx="885" cy="126" r="5.5" fill="#ef4444" />
+            <text x="899" y="130" fill="#fca5a5" font-size="11" font-weight="700" class="mono">VCC (3.3V)</text>
+
+            <circle cx="885" cy="164" r="5.5" fill="#64748b" />
+            <text x="899" y="168" fill="#cbd5e1" font-size="11" font-weight="700" class="mono">GND</text>
+
+            <circle cx="885" cy="202" r="5.5" fill="#f97316" />
+            <text x="899" y="206" fill="#fdba74" font-size="11" font-weight="700" class="mono">CE</text>
+
+            <circle cx="885" cy="240" r="5.5" fill="#eab308" />
+            <text x="899" y="244" fill="#fde047" font-size="11" font-weight="700" class="mono">CSN</text>
+
+            <circle cx="885" cy="278" r="5.5" fill="#3b82f6" />
+            <text x="899" y="282" fill="#93c5fd" font-size="11" font-weight="700" class="mono">SCK</text>
+
+            <circle cx="885" cy="316" r="5.5" fill="#a855f7" />
+            <text x="899" y="320" fill="#d8b4fe" font-size="11" font-weight="700" class="mono">MOSI</text>
+
+            <circle cx="885" cy="354" r="5.5" fill="#06b6d4" />
+            <text x="899" y="358" fill="#67e8f9" font-size="11" font-weight="700" class="mono">MISO</text>
+
+            <circle cx="885" cy="392" r="5.5" fill="#334155" stroke="#64748b" stroke-width="1.5" />
+            <text x="899" y="396" fill="#64748b" font-size="11" font-weight="700" class="mono">IRQ (Boş)</text>
+          </g>
+
+          <!-- 3.3V UYARI ROZETİ -->
+          <g>
+            <rect x="748" y="86" width="126" height="26" rx="6" fill="#450a0a" stroke="#ef4444" stroke-width="1.6" />
+            <text x="811" y="103" text-anchor="middle" fill="#fecaca" font-size="9" font-weight="800">ASLA 5V VERME!</text>
+          </g>
+
+          <!-- ORTOGONAL KABLOLAR (VERİCİ - SIFIR ÇAKIŞMA) -->
+          <!-- Jack TIP -> 104 -> Sinyal Düğümü -->
+          <path class="wire" data-group="tx-tip" data-msg="Jack TIP (Sinyal) → 104 (100nF) Mercimek Kondansatör → Sinyal Düğümü (1.65V)" d="M150 255 L198 255" stroke="#22c55e" />
+          <path class="wire" data-group="tx-tip" data-msg="Jack TIP (Sinyal) → 104 (100nF) Mercimek Kondansatör → Sinyal Düğümü (1.65V)" d="M246 255 L357 255" stroke="#22c55e" />
+
+          <!-- Jack SLEEVE -> ESP32 GND -->
+          <path class="wire" data-group="tx-slv" data-msg="Jack SLEEVE (Gövde) → ESP32 GND (Siyah kablo)" d="M150 300 L222 300 L222 425 L488 425 L488 390 L520 390" stroke="#94a3b8" />
+
+          <!-- R1 (10kΩ): 3.3V -> Sinyal Düğümü -->
+          <path class="wire" data-group="tx-r1" data-msg="R1 (10kΩ Direnç): ESP32 3.3V ↔ Sinyal Düğümü (1.65V)" d="M367 156 L367 34 L810 34 L810 126 L735 126" stroke="#ef4444" />
+          <path class="wire" data-group="tx-r1" data-msg="R1 (10kΩ Direnç): ESP32 3.3V ↔ Sinyal Düğümü (1.65V)" d="M367 208 L367 245" stroke="#ef4444" />
+
+          <!-- R2 (10kΩ): GND -> Sinyal Düğümü -->
+          <path class="wire" data-group="tx-r2" data-msg="R2 (10kΩ Direnç): Sinyal Düğümü (1.65V) ↔ ESP32 GND" d="M367 265 L367 294" stroke="#94a3b8" />
+          <path class="wire" data-group="tx-r2" data-msg="R2 (10kΩ Direnç): Sinyal Düğümü (1.65V) ↔ ESP32 GND" d="M367 346 L367 390 L520 390" stroke="#94a3b8" />
+
+          <!-- Sinyal Düğümü -> ESP32 GPIO34 -->
+          <path class="wire" data-group="tx-d34" data-msg="Sinyal Düğümü (1.65V) → ESP32 GPIO34 (Parlak fıstık yeşili kablo)" d="M377 255 L520 255" stroke="#84cc16" />
+
+          <!-- NRF24 TX Kabloları -->
+          <path class="wire" data-group="tx-vcc" data-msg="NRF24L01+ VCC → ESP32 3.3V (ASLA 5V VERME! Sadece 3.3V)" d="M735 126 L885 126" stroke="#ef4444" />
+          <path class="wire" data-group="tx-gnd" data-msg="NRF24L01+ GND → ESP32 GND" d="M735 164 L885 164" stroke="#94a3b8" />
+          <path class="wire" data-group="tx-ce" data-msg="NRF24L01+ CE → ESP32 GPIO4 (Turuncu kablo)" d="M735 202 L885 202" stroke="#f97316" />
+          <path class="wire" data-group="tx-csn" data-msg="NRF24L01+ CSN → ESP32 GPIO5 (Sarı kablo)" d="M735 240 L885 240" stroke="#eab308" />
+          <path class="wire" data-group="tx-sck" data-msg="NRF24L01+ SCK → ESP32 GPIO18 (Mavi kablo)" d="M735 278 L885 278" stroke="#3b82f6" />
+          <path class="wire" data-group="tx-mosi" data-msg="NRF24L01+ MOSI → ESP32 GPIO23 (Mor kablo)" d="M735 316 L885 316" stroke="#a855f7" />
+          <path class="wire" data-group="tx-miso" data-msg="NRF24L01+ MISO → ESP32 GPIO19 (Camgöbeği kablo)" d="M735 354 L885 354" stroke="#06b6d4" />
+        </svg>
+      </div>
+
+      <!-- KABLO KONTROL LİSTESİ (VERİCİ) -->
+      <div class="p-4 sm:p-5 border-t border-[#30363d]">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-white">Kablo Kontrol Listesi (Verici)</h3>
+          <span id="progress-tx" class="text-xs mono px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">0 / 12 Tamamlandı</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs sm:text-sm">
+            <thead>
+              <tr class="text-slate-400 border-b border-[#30363d]">
+                <th class="py-2 pr-3 w-10">Tik</th>
+                <th class="py-2 pr-4">Parça / Pin</th>
+                <th class="py-2 pr-4">Nereye Takılacak?</th>
+                <th class="py-2">Renk / Not</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#30363d]/60 mono" data-checklist="tx">
+              <tr class="check-row" data-group="tx-vcc" data-msg="NRF24L01+ VCC → ESP32 3.3V (ASLA 5V VERME! Sadece 3.3V)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 VCC</td><td class="py-2.5 pr-4 text-red-400 font-bold">ESP32 3.3V</td><td class="py-2.5 font-sans text-red-300 font-semibold">Kırmızı • ASLA 5V VERME!</td></tr>
+              <tr class="check-row" data-group="tx-gnd" data-msg="NRF24L01+ GND → ESP32 GND"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 GND</td><td class="py-2.5 pr-4 text-slate-300 font-bold">ESP32 GND</td><td class="py-2.5 font-sans text-slate-400">Siyah</td></tr>
+              <tr class="check-row" data-group="tx-ce" data-msg="NRF24L01+ CE → ESP32 GPIO4 (Turuncu kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 CE</td><td class="py-2.5 pr-4 text-orange-400 font-bold">ESP32 GPIO4</td><td class="py-2.5 font-sans text-slate-400">Turuncu</td></tr>
+              <tr class="check-row" data-group="tx-csn" data-msg="NRF24L01+ CSN → ESP32 GPIO5 (Sarı kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 CSN</td><td class="py-2.5 pr-4 text-yellow-400 font-bold">ESP32 GPIO5</td><td class="py-2.5 font-sans text-slate-400">Sarı</td></tr>
+              <tr class="check-row" data-group="tx-sck" data-msg="NRF24L01+ SCK → ESP32 GPIO18 (Mavi kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 SCK</td><td class="py-2.5 pr-4 text-blue-400 font-bold">ESP32 GPIO18</td><td class="py-2.5 font-sans text-slate-400">Mavi</td></tr>
+              <tr class="check-row" data-group="tx-mosi" data-msg="NRF24L01+ MOSI → ESP32 GPIO23 (Mor kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 MOSI</td><td class="py-2.5 pr-4 text-purple-400 font-bold">ESP32 GPIO23</td><td class="py-2.5 font-sans text-slate-400">Mor</td></tr>
+              <tr class="check-row" data-group="tx-miso" data-msg="NRF24L01+ MISO → ESP32 GPIO19 (Camgöbeği kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 MISO</td><td class="py-2.5 pr-4 text-cyan-400 font-bold">ESP32 GPIO19</td><td class="py-2.5 font-sans text-slate-400">Camgöbeği (IRQ boş kalacak)</td></tr>
+              <tr class="check-row" data-group="tx-tip" data-msg="Jack TIP (Sinyal) → 104 (100nF) Mercimek Kondansatör → Sinyal Düğümü (1.65V)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-green-300">Jack TIP → 104</td><td class="py-2.5 pr-4 text-green-400 font-bold">SİNYAL DÜĞÜMÜ</td><td class="py-2.5 font-sans text-slate-300">Yeşil • 104 mercimeğin yönü yok</td></tr>
+              <tr class="check-row" data-group="tx-slv" data-msg="Jack SLEEVE (Gövde) → ESP32 GND (Siyah kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-slate-300">Jack SLEEVE</td><td class="py-2.5 pr-4 text-slate-300 font-bold">ESP32 GND</td><td class="py-2.5 font-sans text-slate-400">Siyah (Şase)</td></tr>
+              <tr class="check-row" data-group="tx-r1" data-msg="R1 (10kΩ Direnç): ESP32 3.3V ↔ Sinyal Düğümü (1.65V)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-amber-300">R1 (10kΩ)</td><td class="py-2.5 pr-4 text-white font-bold">3.3V ↔ SİNYAL DÜĞÜMÜ</td><td class="py-2.5 font-sans text-slate-400">Kahverengi-Siyah-Turuncu</td></tr>
+              <tr class="check-row" data-group="tx-r2" data-msg="R2 (10kΩ Direnç): Sinyal Düğümü (1.65V) ↔ ESP32 GND"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-amber-300">R2 (10kΩ)</td><td class="py-2.5 pr-4 text-white font-bold">GND ↔ SİNYAL DÜĞÜMÜ</td><td class="py-2.5 font-sans text-slate-400">Kahverengi-Siyah-Turuncu</td></tr>
+              <tr class="check-row" data-group="tx-d34" data-msg="Sinyal Düğümü (1.65V) → ESP32 GPIO34 (Parlak fıstık yeşili kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-sky-500 rounded" /></td><td class="py-2.5 pr-4 text-lime-300">SİNYAL DÜĞÜMÜ</td><td class="py-2.5 pr-4 text-lime-400 font-bold">ESP32 GPIO34</td><td class="py-2.5 font-sans text-slate-300">Parlak Fıstık Yeşili</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SEKME 2: ALICI (AMFİ - ESP8266)                                     -->
+    <!-- =================================================================== -->
+    <section id="tab-rx" class="hidden rounded-2xl border border-[#30363d] bg-[#161b22] overflow-hidden shadow-2xl">
+      <div class="px-5 py-3.5 border-b border-[#30363d] flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-white flex items-center gap-2">
+            <span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+            2. Alıcı (Amfi Tarafı) — ESP8266 NodeMCU V0.1 + NRF24L01+ + PCM5102A DAC
+          </h2>
+          <p class="text-xs text-slate-400">PCM5102A SCK pini mutlaka GND'ye bağlanmalı • CPU Hızı: 160 MHz</p>
+        </div>
+        <span class="warn-pulse text-xs font-extrabold px-3 py-1 rounded-lg bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/50">
+          ⚠ KOD YÜKLERKEN DIN (RX/GPIO3) KABLOSUNU SÖK!
+        </span>
+      </div>
+
+      <!-- SVG ŞEMA (ALICI) -->
+      <div class="p-3 sm:p-5 workbench-grid overflow-x-auto">
+        <svg viewBox="0 0 1100 520" class="w-full min-w-[840px] h-auto select-none">
+
+          <!-- PCM5102A I2S DAC -->
+          <g>
+            <rect x="24" y="88" width="195" height="335" rx="14" fill="#1e293b" stroke="#10b981" stroke-width="2.5" />
+            <!-- 3.5mm Ses Çıkış Soketi -->
+            <rect x="78" y="394" width="88" height="42" rx="6" fill="#0d1117" stroke="#94a3b8" stroke-width="2" />
+            <circle cx="122" cy="415" r="10" fill="#020617" stroke="#64748b" stroke-width="2" />
+            <text x="122" y="456" text-anchor="middle" fill="#34d399" font-size="11" font-weight="800">Amfiye / Kulaklığa</text>
+
+            <text x="122" y="114" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="800">PCM5102A DAC</text>
+            <text x="122" y="130" text-anchor="middle" fill="#34d399" font-size="9.5" class="mono">I2S Ses Kartı</text>
+
+            <circle cx="219" cy="156" r="5.5" fill="#ef4444" />
+            <text x="205" y="160" text-anchor="end" fill="#fca5a5" font-size="11" font-weight="700" class="mono">VIN (3.3V)</text>
+
+            <circle cx="219" cy="196" r="5.5" fill="#64748b" />
+            <text x="205" y="200" text-anchor="end" fill="#cbd5e1" font-size="11" font-weight="700" class="mono">GND</text>
+
+            <circle cx="219" cy="236" r="5.5" fill="#94a3b8" />
+            <text x="205" y="240" text-anchor="end" fill="#e2e8f0" font-size="11" font-weight="700" class="mono">SCK → GND</text>
+
+            <circle cx="219" cy="276" r="5.5" fill="#ec4899" />
+            <text x="205" y="280" text-anchor="end" fill="#f9a8d4" font-size="11" font-weight="700" class="mono">BCK</text>
+
+            <circle cx="219" cy="316" r="5.5" fill="#e879f9" />
+            <text x="205" y="320" text-anchor="end" fill="#f5d0fe" font-size="11" font-weight="700" class="mono">DIN</text>
+
+            <circle cx="219" cy="356" r="5.5" fill="#14b8a6" />
+            <text x="205" y="360" text-anchor="end" fill="#5eead4" font-size="11" font-weight="700" class="mono">LCK</text>
+          </g>
+
+          <!-- ESP8266 NODEMCU V0.1 -->
+          <g>
+            <rect x="465" y="64" width="225" height="395" rx="16" fill="#161b22" stroke="#10b981" stroke-width="3" />
+            <rect x="510" y="84" width="135" height="82" rx="6" fill="#334155" stroke="#64748b" stroke-width="1.5" />
+            <text x="577" y="122" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="800">ESP8266</text>
+            <text x="577" y="138" text-anchor="middle" fill="#94a3b8" font-size="9.5" class="mono">NodeMCU V0.1</text>
+            <rect x="537" y="432" width="80" height="27" rx="6" fill="#475569" stroke="#cbd5e1" stroke-width="1.5" />
+            <text x="577" y="449" text-anchor="middle" fill="#f8fafc" font-size="9.5" font-weight="700" class="mono">MICRO-USB</text>
+
+            <text x="577" y="198" text-anchor="middle" fill="#34d399" font-size="12" font-weight="800">ALICI KARTI</text>
+
+            <!-- Sol Pinler (PCM5102A) -->
+            <circle cx="465" cy="156" r="6" fill="#ef4444" />
+            <text x="479" y="160" fill="#fca5a5" font-size="11" font-weight="700" class="mono">3.3V</text>
+
+            <circle cx="465" cy="196" r="6" fill="#64748b" />
+            <text x="479" y="200" fill="#cbd5e1" font-size="11" font-weight="700" class="mono">GND</text>
+
+            <circle cx="465" cy="276" r="6" fill="#ec4899" />
+            <text x="479" y="280" fill="#f9a8d4" font-size="11" font-weight="700" class="mono">D4 (GPIO2)</text>
+
+            <circle cx="465" cy="316" r="6" fill="#e879f9" />
+            <text x="479" y="320" fill="#f5d0fe" font-size="11" font-weight="700" class="mono">RX (GPIO3)</text>
+
+            <circle cx="465" cy="356" r="6" fill="#14b8a6" />
+            <text x="479" y="360" fill="#5eead4" font-size="11" font-weight="700" class="mono">D8 (GPIO15)</text>
+
+            <!-- Sağ Pinler (NRF24) -->
+            <circle cx="690" cy="126" r="6" fill="#ef4444" />
+            <text x="676" y="130" text-anchor="end" fill="#fca5a5" font-size="11" font-weight="700" class="mono">3.3V</text>
+
+            <circle cx="690" cy="164" r="6" fill="#64748b" />
+            <text x="676" y="168" text-anchor="end" fill="#cbd5e1" font-size="11" font-weight="700" class="mono">GND</text>
+
+            <circle cx="690" cy="202" r="6" fill="#f97316" />
+            <text x="676" y="206" text-anchor="end" fill="#fdba74" font-size="11" font-weight="700" class="mono">D2 (GPIO4)</text>
+
+            <circle cx="690" cy="240" r="6" fill="#eab308" />
+            <text x="676" y="244" text-anchor="end" fill="#fde047" font-size="11" font-weight="700" class="mono">D1 (GPIO5)</text>
+
+            <circle cx="690" cy="278" r="6" fill="#3b82f6" />
+            <text x="676" y="282" text-anchor="end" fill="#93c5fd" font-size="11" font-weight="700" class="mono">D5 (GPIO14)</text>
+
+            <circle cx="690" cy="316" r="6" fill="#a855f7" />
+            <text x="676" y="320" text-anchor="end" fill="#d8b4fe" font-size="11" font-weight="700" class="mono">D7 (GPIO13)</text>
+
+            <circle cx="690" cy="354" r="6" fill="#06b6d4" />
+            <text x="676" y="358" text-anchor="end" fill="#67e8f9" font-size="11" font-weight="700" class="mono">D6 (GPIO12)</text>
+          </g>
+
+          <!-- NRF24L01+ PA/LNA (RX) -->
+          <g>
+            <rect x="885" y="92" width="185" height="335" rx="14" fill="#1e293b" stroke="#22c55e" stroke-width="2.5" />
+            <rect x="961" y="50" width="32" height="42" rx="4" fill="#eab308" stroke="#a16207" stroke-width="2" />
+            <rect x="969" y="14" width="16" height="36" rx="6" fill="#0d1117" stroke="#64748b" stroke-width="2" />
+            <text x="977" y="114" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="800">NRF24L01+</text>
+            <text x="977" y="128" text-anchor="middle" fill="#4ade80" font-size="9.5" class="mono">PA/LNA (ANTENLİ)</text>
+
+            <circle cx="885" cy="126" r="5.5" fill="#ef4444" />
+            <text x="899" y="130" fill="#fca5a5" font-size="11" font-weight="700" class="mono">VCC (3.3V)</text>
+            <circle cx="885" cy="164" r="5.5" fill="#64748b" />
+            <text x="899" y="168" fill="#cbd5e1" font-size="11" font-weight="700" class="mono">GND</text>
+            <circle cx="885" cy="202" r="5.5" fill="#f97316" />
+            <text x="899" y="206" fill="#fdba74" font-size="11" font-weight="700" class="mono">CE</text>
+            <circle cx="885" cy="240" r="5.5" fill="#eab308" />
+            <text x="899" y="244" fill="#fde047" font-size="11" font-weight="700" class="mono">CSN</text>
+            <circle cx="885" cy="278" r="5.5" fill="#3b82f6" />
+            <text x="899" y="282" fill="#93c5fd" font-size="11" font-weight="700" class="mono">SCK</text>
+            <circle cx="885" cy="316" r="5.5" fill="#a855f7" />
+            <text x="899" y="320" fill="#d8b4fe" font-size="11" font-weight="700" class="mono">MOSI</text>
+            <circle cx="885" cy="354" r="5.5" fill="#06b6d4" />
+            <text x="899" y="358" fill="#67e8f9" font-size="11" font-weight="700" class="mono">MISO</text>
+            <circle cx="885" cy="392" r="5.5" fill="#334155" stroke="#64748b" stroke-width="1.5" />
+            <text x="899" y="396" fill="#64748b" font-size="11" font-weight="700" class="mono">IRQ (Boş)</text>
+          </g>
+
+          <!-- UYARI ROZETİ (DIN -> RX) -->
+          <g>
+            <rect x="242" y="326" width="202" height="24" rx="6" fill="#4a044e" stroke="#e879f9" stroke-width="1.6" />
+            <text x="343" y="341" text-anchor="middle" fill="#f5d0fe" font-size="8.8" font-weight="800">⚠ KOD YÜKLERKEN BU KABLOYU SÖK!</text>
+          </g>
+
+          <!-- ORTOGONAL KABLOLAR (ALICI - SIFIR ÇAKIŞMA) -->
+          <path class="wire" data-group="rx-dac-vin" data-msg="PCM5102A VIN → ESP8266 3.3V (Kırmızı kablo)" d="M219 156 L465 156" stroke="#ef4444" />
+          <path class="wire" data-group="rx-dac-gnd" data-msg="PCM5102A GND → ESP8266 GND (Siyah kablo)" d="M219 196 L465 196" stroke="#94a3b8" />
+          <path class="wire" data-group="rx-dac-sck" data-msg="PCM5102A SCK → GND (PCM5102A SCK pini mutlaka GND'ye bağlanmalı!)" d="M219 236 L342 236 L342 196 L465 196" stroke="#cbd5e1" />
+          <path class="wire" data-group="rx-dac-bck" data-msg="PCM5102A BCK → ESP8266 D4 / GPIO2 (Pembe kablo)" d="M219 276 L465 276" stroke="#ec4899" />
+          <path class="wire" data-group="rx-dac-din" data-msg="PCM5102A DIN → ESP8266 RX / GPIO3 (KOD YÜKLERKEN BU KABLOYU SÖK!)" d="M219 316 L465 316" stroke="#e879f9" />
+          <path class="wire" data-group="rx-dac-lck" data-msg="PCM5102A LCK → ESP8266 D8 / GPIO15 (Turkuaz kablo)" d="M219 356 L232 356 L232 374 L452 374 L452 356 L465 356" stroke="#14b8a6" />
+
+          <path class="wire" data-group="rx-nrf-vcc" data-msg="NRF24L01+ VCC → ESP8266 3.3V (Kırmızı kablo)" d="M690 126 L885 126" stroke="#ef4444" />
+          <path class="wire" data-group="rx-nrf-gnd" data-msg="NRF24L01+ GND → ESP8266 GND (Siyah kablo)" d="M690 164 L885 164" stroke="#94a3b8" />
+          <path class="wire" data-group="rx-nrf-ce" data-msg="NRF24L01+ CE → ESP8266 D2 / GPIO4 (Turuncu kablo)" d="M690 202 L885 202" stroke="#f97316" />
+          <path class="wire" data-group="rx-nrf-csn" data-msg="NRF24L01+ CSN → ESP8266 D1 / GPIO5 (Sarı kablo)" d="M690 240 L885 240" stroke="#eab308" />
+          <path class="wire" data-group="rx-nrf-sck" data-msg="NRF24L01+ SCK → ESP8266 D5 / GPIO14 (Mavi kablo)" d="M690 278 L885 278" stroke="#3b82f6" />
+          <path class="wire" data-group="rx-nrf-mosi" data-msg="NRF24L01+ MOSI → ESP8266 D7 / GPIO13 (Mor kablo)" d="M690 316 L885 316" stroke="#a855f7" />
+          <path class="wire" data-group="rx-nrf-miso" data-msg="NRF24L01+ MISO → ESP8266 D6 / GPIO12 (Camgöbeği kablo)" d="M690 354 L885 354" stroke="#06b6d4" />
+        </svg>
+      </div>
+
+      <!-- KABLO KONTROL LİSTESİ (ALICI) -->
+      <div class="p-4 sm:p-5 border-t border-[#30363d]">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-white">Kablo Kontrol Listesi (Alıcı)</h3>
+          <span id="progress-rx" class="text-xs mono px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">0 / 13 Tamamlandı</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs sm:text-sm">
+            <thead>
+              <tr class="text-slate-400 border-b border-[#30363d]">
+                <th class="py-2 pr-3 w-10">Tik</th>
+                <th class="py-2 pr-4">Parça / Pin</th>
+                <th class="py-2 pr-4">ESP8266 V0.1</th>
+                <th class="py-2">Renk / Önemli Not</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#30363d]/60 mono" data-checklist="rx">
+              <tr class="check-row" data-group="rx-nrf-vcc" data-msg="NRF24L01+ VCC → ESP8266 3.3V (Kırmızı kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 VCC</td><td class="py-2.5 pr-4 text-red-400 font-bold">3.3V</td><td class="py-2.5 font-sans text-slate-400">Kırmızı</td></tr>
+              <tr class="check-row" data-group="rx-nrf-gnd" data-msg="NRF24L01+ GND → ESP8266 GND (Siyah kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 GND</td><td class="py-2.5 pr-4 text-slate-300 font-bold">GND</td><td class="py-2.5 font-sans text-slate-400">Siyah</td></tr>
+              <tr class="check-row" data-group="rx-nrf-ce" data-msg="NRF24L01+ CE → ESP8266 D2 / GPIO4 (Turuncu kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 CE</td><td class="py-2.5 pr-4 text-orange-400 font-bold">D2 (GPIO4)</td><td class="py-2.5 font-sans text-slate-400">Turuncu</td></tr>
+              <tr class="check-row" data-group="rx-nrf-csn" data-msg="NRF24L01+ CSN → ESP8266 D1 / GPIO5 (Sarı kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 CSN</td><td class="py-2.5 pr-4 text-yellow-400 font-bold">D1 (GPIO5)</td><td class="py-2.5 font-sans text-slate-400">Sarı</td></tr>
+              <tr class="check-row" data-group="rx-nrf-sck" data-msg="NRF24L01+ SCK → ESP8266 D5 / GPIO14 (Mavi kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 SCK</td><td class="py-2.5 pr-4 text-blue-400 font-bold">D5 (GPIO14)</td><td class="py-2.5 font-sans text-slate-400">Mavi</td></tr>
+              <tr class="check-row" data-group="rx-nrf-mosi" data-msg="NRF24L01+ MOSI → ESP8266 D7 / GPIO13 (Mor kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 MOSI</td><td class="py-2.5 pr-4 text-purple-400 font-bold">D7 (GPIO13)</td><td class="py-2.5 font-sans text-slate-400">Mor</td></tr>
+              <tr class="check-row" data-group="rx-nrf-miso" data-msg="NRF24L01+ MISO → ESP8266 D6 / GPIO12 (Camgöbeği kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-white">NRF24 MISO</td><td class="py-2.5 pr-4 text-cyan-400 font-bold">D6 (GPIO12)</td><td class="py-2.5 font-sans text-slate-400">Camgöbeği</td></tr>
+              <tr class="check-row" data-group="rx-dac-vin" data-msg="PCM5102A VIN → ESP8266 3.3V (Kırmızı kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-white">PCM5102A VIN</td><td class="py-2.5 pr-4 text-red-400 font-bold">3.3V</td><td class="py-2.5 font-sans text-slate-400">Kırmızı</td></tr>
+              <tr class="check-row" data-group="rx-dac-gnd" data-msg="PCM5102A GND → ESP8266 GND (Siyah kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-white">PCM5102A GND</td><td class="py-2.5 pr-4 text-slate-300 font-bold">GND</td><td class="py-2.5 font-sans text-slate-400">Siyah</td></tr>
+              <tr class="check-row" data-group="rx-dac-sck" data-msg="PCM5102A SCK → GND (PCM5102A SCK pini mutlaka GND'ye bağlanmalı!)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-amber-300 font-bold">PCM5102A SCK</td><td class="py-2.5 pr-4 text-slate-200 font-bold">GND</td><td class="py-2.5 font-sans text-amber-300 font-semibold">Gri/Siyah • Mutlaka GND'ye bağlanmalı!</td></tr>
+              <tr class="check-row" data-group="rx-dac-bck" data-msg="PCM5102A BCK → ESP8266 D4 / GPIO2 (Pembe kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-white">PCM5102A BCK</td><td class="py-2.5 pr-4 text-pink-400 font-bold">D4 (GPIO2)</td><td class="py-2.5 font-sans text-slate-400">Pembe</td></tr>
+              <tr class="check-row" data-group="rx-dac-din" data-msg="PCM5102A DIN → ESP8266 RX / GPIO3 (KOD YÜKLERKEN BU KABLOYU SÖK!)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-fuchsia-300 font-bold">PCM5102A DIN</td><td class="py-2.5 pr-4 text-fuchsia-400 font-bold">RX (GPIO3)</td><td class="py-2.5 font-sans text-fuchsia-300 font-semibold">Parlak Eflatun • KOD YÜKLERKEN SÖK!</td></tr>
+              <tr class="check-row" data-group="rx-dac-lck" data-msg="PCM5102A LCK → ESP8266 D8 / GPIO15 (Turkuaz kablo)"><td class="py-2.5 pr-3"><input type="checkbox" class="h-4 w-4 accent-emerald-500 rounded" /></td><td class="py-2.5 pr-4 text-white">PCM5102A LCK</td><td class="py-2.5 pr-4 text-teal-400 font-bold">D8 (GPIO15)</td><td class="py-2.5 font-sans text-slate-400">Turkuaz</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SEKME 3: BİAS + 104 MERCİMEK YAKIN ÇEKİM (BREADBOARD)               -->
+    <!-- =================================================================== -->
+    <section id="tab-bias" class="hidden rounded-2xl border border-amber-500/40 bg-[#161b22] overflow-hidden shadow-2xl">
+      <div class="px-5 py-3.5 border-b border-[#30363d]">
+        <h2 class="text-base sm:text-lg font-extrabold text-amber-400">
+          3. Bias + 104 Mercimek Yakın Çekim (Breadboard)
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-300 mt-0.5">
+          Breadboard'da <strong>Satır 6'dan Satır 16'ya</strong> kadar gerçekçi görünüm • 2 dakikada hatasız kurulum!
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12">
+        <!-- SOL: GERÇEKÇİ BREADBOARD SVG -->
+        <div class="lg:col-span-8 p-4 sm:p-5 workbench-grid overflow-x-auto border-b lg:border-b-0 lg:border-r border-[#30363d]">
+          <svg viewBox="0 0 760 470" class="w-full min-w-[600px] h-auto select-none">
+            <!-- Breadboard Gövdesi -->
+            <rect x="145" y="24" width="470" height="422" rx="18" fill="#e2e8f0" stroke="#94a3b8" stroke-width="4" />
+
+            <!-- Kırmızı (+) 3.3V Rayı -->
+            <rect x="165" y="42" width="54" height="386" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" />
+            <line x1="192" y1="62" x2="192" y2="412" stroke="#ef4444" stroke-width="3.5" />
+            <text x="192" y="56" text-anchor="middle" fill="#dc2626" font-size="11" font-weight="800">+ 3.3V</text>
+
+            <!-- Mavi (-) GND Rayı -->
+            <rect x="541" y="42" width="54" height="386" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" />
+            <line x1="568" y1="62" x2="568" y2="412" stroke="#2563eb" stroke-width="3.5" />
+            <text x="568" y="56" text-anchor="middle" fill="#1d4ed8" font-size="11" font-weight="800">- GND</text>
+
+            <!-- Satır 6 - 16 Arka Plan & Numaralar -->
+            <!-- Satır 8 Vurgu (Jack TIP + 104 Bacak 1) -->
+            <rect x="242" y="122" width="276" height="30" rx="6" fill="rgba(34, 197, 94, 0.22)" stroke="#16a34a" stroke-width="1.8" stroke-dasharray="4 3" />
+            <!-- Satır 12 Vurgu (SİNYAL DÜĞÜMÜ 1.65V) -->
+            <rect x="242" y="254" width="276" height="34" rx="8" fill="rgba(132, 204, 22, 0.34)" stroke="#65a30d" stroke-width="2.6" />
+
+            <!-- Satır Numaraları (6..16) ve Delikler -->
+            <g class="mono" font-size="10" font-weight="700" fill="#475569">
+              <text x="234" y="75" text-anchor="end">6</text>
+              <text x="234" y="108" text-anchor="end">7</text>
+              <text x="234" y="141" text-anchor="end" fill="#15803d" font-weight="800">8</text>
+              <text x="234" y="174" text-anchor="end">9</text>
+              <text x="234" y="207" text-anchor="end">10</text>
+              <text x="234" y="240" text-anchor="end">11</text>
+              <text x="234" y="275" text-anchor="end" fill="#3f6212" font-weight="800">12</text>
+              <text x="234" y="308" text-anchor="end">13</text>
+              <text x="234" y="341" text-anchor="end">14</text>
+              <text x="234" y="374" text-anchor="end">15</text>
+              <text x="234" y="407" text-anchor="end">16</text>
+            </g>
+
+            <!-- Satır 8 Delikleri -->
+            <g fill="#0f172a">
+              <rect x="268" y="131" width="12" height="12" rx="3" />
+              <rect x="322" y="131" width="12" height="12" rx="3" />
+              <rect x="376" y="131" width="12" height="12" rx="3" />
+              <rect x="430" y="131" width="12" height="12" rx="3" />
+              <rect x="484" y="131" width="12" height="12" rx="3" />
+            </g>
+
+            <!-- Satır 12 Delikleri -->
+            <g fill="#0f172a">
+              <rect x="268" y="265" width="12" height="12" rx="3" />
+              <rect x="322" y="265" width="12" height="12" rx="3" />
+              <rect x="376" y="265" width="12" height="12" rx="3" />
+              <rect x="430" y="265" width="12" height="12" rx="3" />
+              <rect x="484" y="265" width="12" height="12" rx="3" />
+            </g>
+
+            <!-- SİNYAL DÜĞÜMÜ ETİKETİ -->
+            <text x="380" y="308" text-anchor="middle" fill="#3f6212" font-size="11.5" font-weight="800">★ SİNYAL DÜĞÜMÜ (1.65V) — Satır 12 ★</text>
+
+            <!-- 104 MERCİMEK KONDANSATÖR (Satır 8 -> Satır 12) -->
+            <line x1="382" y1="137" x2="382" y2="271" stroke="#64748b" stroke-width="4.5" />
+            <circle cx="382" cy="204" r="24" fill="#eab308" stroke="#a16207" stroke-width="3" />
+            <text x="382" y="209" text-anchor="middle" fill="#0f172a" font-size="13" font-weight="800" class="mono">104</text>
+            <rect x="414" y="182" width="118" height="44" rx="8" fill="#422006" stroke="#eab308" stroke-width="1.5" />
+            <text x="473" y="199" text-anchor="middle" fill="#fef08a" font-size="9" font-weight="800">104 = 100nF Mercimek</text>
+            <text x="473" y="214" text-anchor="middle" fill="#fde047" font-size="8.5">Yönü fark etmez</text>
+
+            <!-- R1 (10kΩ): +3.3V Ray -> Satır 12 -->
+            <line x1="192" y1="271" x2="274" y2="271" stroke="#64748b" stroke-width="5" />
+            <circle cx="192" cy="271" r="6" fill="#ef4444" stroke="#ffffff" stroke-width="2" />
+            <rect x="208" y="258" width="48" height="26" rx="7" fill="#d6b485" stroke="#78350f" stroke-width="2" />
+            <rect x="217" y="258" width="5" height="26" fill="#78350f" />
+            <rect x="228" y="258" width="5" height="26" fill="#0f172a" />
+            <rect x="239" y="258" width="5" height="26" fill="#f97316" />
+            <text x="232" y="250" text-anchor="middle" fill="#78350f" font-size="10" font-weight="800">R1: 10kΩ</text>
+
+            <!-- R2 (10kΩ): Satır 12 -> GND Ray -->
+            <line x1="490" y1="271" x2="568" y2="271" stroke="#64748b" stroke-width="5" />
+            <circle cx="568" cy="271" r="6" fill="#2563eb" stroke="#ffffff" stroke-width="2" />
+            <rect x="504" y="258" width="48" height="26" rx="7" fill="#d6b485" stroke="#78350f" stroke-width="2" />
+            <rect x="513" y="258" width="5" height="26" fill="#78350f" />
+            <rect x="524" y="258" width="5" height="26" fill="#0f172a" />
+            <rect x="535" y="258" width="5" height="26" fill="#f97316" />
+            <text x="528" y="250" text-anchor="middle" fill="#1e3a8a" font-size="10" font-weight="800">R2: 10kΩ</text>
+
+            <!-- KABLOLAR (BREADBOARD) -->
+            <!-- Jack TIP -> Satır 8 -->
+            <path class="wire" data-group="bb-tip" data-msg="Jack TIP (Yeşil kablo) → Breadboard Satır 8'e tak." d="M122 137 L274 137" stroke="#22c55e" />
+            <rect x="12" y="114" width="114" height="46" rx="10" fill="#14532d" stroke="#22c55e" stroke-width="2" />
+            <text x="69" y="134" text-anchor="middle" fill="#dcfce7" font-size="10.5" font-weight="800">JACK TIP</text>
+            <text x="69" y="149" text-anchor="middle" fill="#86efac" font-size="9">(Satır 8'e tak)</text>
+
+            <!-- Satır 12 -> ESP32 GPIO34 -->
+            <path class="wire" data-group="bb-d34" data-msg="Satır 12 (Sinyal Düğümü) → ESP32 GPIO34 (Parlak fıstık yeşili kablo)" d="M436 271 L436 392 L636 392" stroke="#84cc16" />
+            <rect x="630" y="368" width="118" height="48" rx="10" fill="#365314" stroke="#84cc16" stroke-width="2" />
+            <text x="689" y="389" text-anchor="middle" fill="#ecfccb" font-size="10.5" font-weight="800">ESP32 GPIO34</text>
+            <text x="689" y="404" text-anchor="middle" fill="#bef264" font-size="9">(Ses girişi)</text>
+
+            <!-- Jack SLEEVE -> GND Ray -->
+            <path class="wire" data-group="bb-slv" data-msg="Jack SLEEVE (Siyah kablo) → Doğrudan Mavi (-) GND rayına tak." d="M630 137 L568 137" stroke="#94a3b8" />
+            <rect x="630" y="114" width="118" height="46" rx="10" fill="#1e293b" stroke="#94a3b8" stroke-width="2" />
+            <text x="689" y="134" text-anchor="middle" fill="#f8fafc" font-size="10.5" font-weight="800">JACK SLEEVE</text>
+            <text x="689" y="149" text-anchor="middle" fill="#cbd5e1" font-size="9">(GND rayına tak)</text>
+          </svg>
+        </div>
+
+        <!-- SAĞ: 2 DAKİKADA 4 ADIMDA KURULUM REHBERİ -->
+        <div class="lg:col-span-4 p-5 space-y-4">
+          <h3 class="text-base font-extrabold text-white">2 Dakikada 4 Adımda Kurulum</h3>
+          <ol class="space-y-3 text-sm text-slate-300">
+            <li class="p-3 rounded-xl bg-[#0d1117] border border-[#30363d]">
+              <span class="font-extrabold text-green-400">1. Adım:</span> Jack'ın <strong class="text-white">TIP (sinyal)</strong> kablosunu <strong class="text-green-300">Satır 8</strong>'e, <strong class="text-white">SLEEVE</strong> kablosunu direkt <strong class="text-blue-400">Mavi (-) GND</strong> rayına tak.
+            </li>
+            <li class="p-3 rounded-xl bg-[#0d1117] border border-[#30363d]">
+              <span class="font-extrabold text-yellow-400">2. Adım:</span> Sarı <strong class="text-yellow-300">104</strong> mercimek kondansatörün bir bacağını <strong class="text-green-300">Satır 8</strong>'e, diğer bacağını <strong class="text-lime-300">Satır 12</strong>'ye tak (yönü fark etmez).
+            </li>
+            <li class="p-3 rounded-xl bg-[#0d1117] border border-[#30363d]">
+              <span class="font-extrabold text-amber-400">3. Adım:</span> <strong class="text-white">R1 (10kΩ)</strong> direnci <strong class="text-red-400">+3.3V</strong> rayından <strong class="text-lime-300">Satır 12</strong>'ye; <strong class="text-white">R2 (10kΩ)</strong> direnci <strong class="text-blue-400">-GND</strong> rayından <strong class="text-lime-300">Satır 12</strong>'ye tak.
+            </li>
+            <li class="p-3 rounded-xl bg-[#0d1117] border border-[#30363d]">
+              <span class="font-extrabold text-lime-400">4. Adım:</span> <strong class="text-lime-300">Satır 12</strong>'deki boş bir delikten kablo çekip <strong class="text-sky-400">ESP32 GPIO34</strong> pinine tak. Bitti!
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    let lockedGroup = null;
+    const statusText = document.getElementById('status-text');
+    const clearLockBtn = document.getElementById('clear-lock-btn');
+    const allWires = document.querySelectorAll('.wire');
+    const allRows = document.querySelectorAll('.check-row');
+
+    function openTab(name) {
+      ['tx', 'rx', 'bias'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+        const btn = document.getElementById('btn-' + t);
+        if (t === name) {
+          btn.className = t === 'rx'
+            ? 'tab-btn px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-emerald-500 text-slate-950 shadow'
+            : t === 'bias'
+              ? 'tab-btn px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-amber-400 text-slate-950 shadow'
+              : 'tab-btn px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-sky-500 text-slate-950 shadow';
+        } else {
+          btn.className = 'tab-btn px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800';
+        }
+      });
+      clearLockedSelection();
+    }
+
+    function applyHighlight(group, msg) {
+      allWires.forEach(w => {
+        if (w.dataset.group === group) {
+          w.classList.add('active');
+          w.classList.remove('dimmed');
+        } else {
+          w.classList.remove('active');
+          w.classList.add('dimmed');
+        }
+      });
+      allRows.forEach(r => r.classList.toggle('active', r.dataset.group === group));
+      if (msg) statusText.textContent = msg;
+    }
+
+    function resetHighlight() {
+      if (lockedGroup) return;
+      allWires.forEach(w => w.classList.remove('active', 'dimmed'));
+      allRows.forEach(r => r.classList.remove('active'));
+      statusText.textContent = 'Herhangi bir kablonun veya tablo satırının üzerine gelin ya da tıklayın.';
+    }
+
+    function toggleLock(group, msg) {
+      if (lockedGroup === group) {
+        clearLockedSelection();
+      } else {
+        lockedGroup = group;
+        applyHighlight(group, msg);
+        clearLockBtn.classList.remove('hidden');
+      }
+    }
+
+    function clearLockedSelection() {
+      lockedGroup = null;
+      clearLockBtn.classList.add('hidden');
+      resetHighlight();
+    }
+
+    allWires.forEach(w => {
+      w.addEventListener('mouseenter', () => { if (!lockedGroup) applyHighlight(w.dataset.group, w.dataset.msg); });
+      w.addEventListener('mouseleave', resetHighlight);
+      w.addEventListener('click', () => toggleLock(w.dataset.group, w.dataset.msg));
+    });
+
+    allRows.forEach(r => {
+      r.addEventListener('mouseenter', () => { if (!lockedGroup) applyHighlight(r.dataset.group, r.dataset.msg); });
+      r.addEventListener('mouseleave', resetHighlight);
+      r.addEventListener('click', (e) => {
+        if (e.target.type === 'checkbox') return;
+        toggleLock(r.dataset.group, r.dataset.msg);
+      });
+
+      const cb = r.querySelector('input[type="checkbox"]');
+      if (cb) {
+        cb.addEventListener('change', () => {
+          r.classList.toggle('done', cb.checked);
+          updateProgress(r.closest('tbody').dataset.checklist);
+        });
+      }
+    });
+
+    function updateProgress(listName) {
+      const tbody = document.querySelector(`tbody[data-checklist="${listName}"]`);
+      if (!tbody) return;
+      const total = tbody.querySelectorAll('input[type="checkbox"]').length;
+      const checked = tbody.querySelectorAll('input[type="checkbox"]:checked').length;
+      const badge = document.getElementById('progress-' + listName);
+      if (badge) badge.textContent = `${checked} / ${total} Tamamlandı`;
+    }
+  </script>
+</body>
+</html>
